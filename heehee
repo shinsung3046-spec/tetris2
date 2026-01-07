@@ -1,0 +1,248 @@
+
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Tetris 점수 & 게임오버</title>
+<style>
+  body {
+    background: #222;
+    color: #fff;
+    font-family: monospace;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    margin: 0;
+  }
+  canvas {
+    background: #111;
+    border: 2px solid #444;
+    margin-top: 20px;
+  }
+  .controls {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 10px;
+    margin-top: 15px;
+  }
+  .btn {
+    width: 70px;
+    height: 70px;
+    background: #333;
+    color: #fff;
+    font-size: 18px;
+    border-radius: 8px;
+    border: none;
+    cursor: pointer;
+    touch-action: manipulation;
+  }
+  .btn:active {
+    background: #555;
+  }
+  #score {
+    font-size: 20px;
+    margin-top: 10px;
+  }
+  #gameover {
+    font-size: 28px;
+    color: red;
+    margin-top: 15px;
+    display: none;
+  }
+</style>
+</head>
+<body>
+<canvas id="board" width="240" height="480"></canvas>
+<div id="score">Score: 0</div>
+<div id="gameover">GAME OVER</div>
+<div class="controls">
+  <button class="btn" id="left">←</button>
+  <button class="btn" id="right">→</button>
+  <button class="btn" id="down">↓</button>
+  <button class="btn" id="rotate">⟳</button>
+  <button class="btn" id="drop">⤓</button>
+</div>
+<script>
+// ====== 기본 설정 ======
+const COLS = 10, ROWS = 20, BLOCK_SIZE = 24;
+const canvas = document.getElementById('board');
+const ctx = canvas.getContext('2d');
+
+const SHAPES = {
+  I: [[0,0],[1,0],[2,0],[3,0]],
+  O: [[0,0],[1,0],[0,1],[1,1]],
+  T: [[1,0],[0,1],[1,1],[2,1]],
+  L: [[0,0],[0,1],[0,2],[1,2]],
+  J: [[1,0],[1,1],[1,2],[0,2]],
+  S: [[1,0],[2,0],[0,1],[1,1]],
+  Z: [[0,0],[1,0],[1,1],[2,1]]
+};
+const COLORS = { I:'#00f0f0', O:'#f0f000', T:'#a000f0', L:'#f0a000', J:'#0000f0', S:'#00f000', Z:'#f00000' };
+
+let board = createBoard(COLS, ROWS);
+let currentPiece = null;
+let tick = 0;
+let dropInterval = 30; // 블록 낙하 속도
+let score = 0;
+let gameOver = false;
+
+// ====== 보드 생성 ======
+function createBoard(cols, rows) {
+  return Array.from({ length: rows }, () => Array(cols).fill(0));
+}
+
+// ====== 블록 생성 ======
+function spawnPiece() {
+  const keys = Object.keys(SHAPES);
+  const type = keys[Math.floor(Math.random() * keys.length)];
+  currentPiece = {
+    type,
+    shape: SHAPES[type],
+    color: COLORS[type],
+    x: 3,
+    y: 0
+  };
+  // 게임오버 체크: 새 블록이 스폰될 때 이미 충돌하면 종료
+  if (!canMove(0, 0)) {
+    gameOver = true;
+    document.getElementById('gameover').style.display = 'block';
+  }
+}
+
+// ====== 충돌 판정 ======
+function canMove(dx, dy) {
+  return currentPiece.shape.every(([sx, sy]) => {
+    const nx = currentPiece.x + sx + dx;
+    const ny = currentPiece.y + sy + dy;
+    return nx >= 0 && nx < COLS && ny < ROWS && (ny < 0 || board[ny][nx] === 0);
+  });
+}
+
+// ====== 블록 고정 ======
+function lockPiece() {
+  currentPiece.shape.forEach(([sx, sy]) => {
+    if (currentPiece.y + sy >= 0) {
+      board[currentPiece.y + sy][currentPiece.x + sx] = currentPiece.color;
+    }
+  });
+  clearLines();
+  spawnPiece();
+}
+
+// ====== 라인 클리어 + 점수 ======
+function clearLines() {
+  let linesCleared = 0;
+  board = board.filter(row => {
+    if (row.every(cell => cell !== 0)) {
+      linesCleared++;
+      return false;
+    }
+    return true;
+  });
+  while (board.length < ROWS) {
+    board.unshift(Array(COLS).fill(0));
+  }
+  if (linesCleared > 0) {
+    score += linesCleared * 100; // 간단한 점수 규칙
+    document.getElementById('score').textContent = `Score: ${score}`;
+  }
+}
+
+// ====== 렌더링 ======
+function draw() {
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  drawBoard();
+  if (!gameOver) drawPiece(currentPiece);
+}
+
+function drawBoard() {
+  for (let y = 0; y < ROWS; y++) {
+    for (let x = 0; x < COLS; x++) {
+      if (board[y][x]) {
+        ctx.fillStyle = board[y][x];
+        ctx.fillRect(x * BLOCK_SIZE, y * BLOCK_SIZE, BLOCK_SIZE, BLOCK_SIZE);
+      }
+    }
+  }
+}
+
+function drawPiece(piece) {
+  ctx.fillStyle = piece.color;
+  piece.shape.forEach(([dx, dy]) => {
+    ctx.fillRect((piece.x + dx) * BLOCK_SIZE, (piece.y + dy) * BLOCK_SIZE, BLOCK_SIZE, BLOCK_SIZE);
+  });
+}
+
+// ====== 이동/회전/드롭 ======
+function movePiece(dx) {
+  if (!gameOver && canMove(dx, 0)) currentPiece.x += dx;
+}
+
+function softDrop() {
+  if (!gameOver) {
+    if (canMove(0, 1)) {
+      currentPiece.y++;
+    } else {
+      lockPiece();
+    }
+  }
+}
+
+function hardDrop() {
+  if (!gameOver) {
+    while (canMove(0, 1)) {
+      currentPiece.y++;
+    }
+    lockPiece();
+  }
+}
+
+function rotatePiece() {
+  if (!gameOver) {
+    const rotated = currentPiece.shape.map(([x, y]) => [y, -x]);
+    const oldShape = currentPiece.shape;
+    currentPiece.shape = rotated;
+    if (!canMove(0, 0)) {
+      currentPiece.shape = oldShape; // 충돌 시 되돌림
+    }
+  }
+}
+
+// ====== 키보드 이벤트 ======
+document.addEventListener('keydown', (e) => {
+  if (e.code === 'ArrowLeft') movePiece(-1);
+  if (e.code === 'ArrowRight') movePiece(1);
+  if (e.code === 'ArrowDown') softDrop();
+  if (e.code === 'ArrowUp') rotatePiece();
+  if (e.code === 'Space') hardDrop();
+});
+
+// ====== 모바일 터치 이벤트 ======
+document.getElementById('left').addEventListener('touchstart', () => movePiece(-1));
+document.getElementById('right').addEventListener('touchstart', () => movePiece(1));
+document.getElementById('down').addEventListener('touchstart', () => softDrop());
+document.getElementById('rotate').addEventListener('touchstart', () => rotatePiece());
+document.getElementById('drop').addEventListener('touchstart', () => hardDrop());
+
+// ====== 게임 루프 ======
+function gameLoop() {
+  if (!gameOver) {
+    tick++;
+    if (tick % dropInterval === 0) {
+      softDrop();
+    }
+    draw();
+    requestAnimationFrame(gameLoop);
+  } else {
+    draw(); // 게임오버 상태에서도 보드 유지
+  }
+}
+
+// ====== 시작 ======
+spawnPiece();
+gameLoop();
+</script>
+</body>
+</html>
